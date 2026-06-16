@@ -33,6 +33,16 @@ push-server перезапускается. Сообщение, опублико
 синк: источник = активная нода, с предварительным catch-up. Переключение fail-closed:
 без успешного перевода ProxySQL режим не активируется.
 
+## Обновление пакетов ОС (HA-rolling, меню 1 → 8)
+`dnf update` по одной ноде в безопасном порядке: **s3 → pxc (writer последним) → web
+(brain-нода последней) → lb (VIP-холдер последним)**, с дренажом (HAProxy `maint` для
+web/s3, снятие VIP для lb, увод writer'а для pxc), авто-перезагрузкой при необходимости
+(`needs-restarting -r`) и health-гейтами между нодами (PXC Synced+кворум, web службы
+active, S3 MinIO ready, LB haproxy/keepalived active). При непрохождении гейта — остановка
+(fail-closed). Кластерный стек на hold: `percona-*`/`proxysql*` не обновляются (иначе
+версионный скачок Galera посреди rolling ломает SST/IST). Нода, где запущен BCM, —
+без авто-reboot (перезагрузить вручную).
+
 ## SSL / HTTPS (меню 12)
 TLS терминируется только на HAProxy. Свой pem, либо Let's Encrypt (HTTP-01 или
 DNS-01 Cloudflare, в т.ч. wildcard) с автопродлением. Принудительный HTTPS — редирект
