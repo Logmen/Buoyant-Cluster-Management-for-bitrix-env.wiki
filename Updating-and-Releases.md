@@ -37,17 +37,24 @@ bcm --version          # текущая версия
 scripts/release.sh 1.0.2        # X.Y.Z — строго новее текущей bcm/VERSION
 ```
 
-Скрипт: бампит `bcm/VERSION`, коммитит, ставит тег `vX.Y.Z`, пушит, локально собирает
-и **GPG-подписывает** `bcm-X.Y.Z.tar.gz` (+ `.asc` + `.sha256`) и публикует **GitHub
-Release** через `gh`. Приватный ключ остаётся на машине мейнтейнера.
+Скрипт: сначала прогоняет **предрелизные проверки** `tests/release_check.sh` (гейт), затем
+бампит `bcm/VERSION`, коммитит, ставит тег `vX.Y.Z`, пушит, локально собирает и
+**GPG-подписывает** `bcm-X.Y.Z.tar.gz` (+ `.asc` + `.sha256`) и публикует **GitHub Release**
+через `gh`. Приватный ключ остаётся на машине мейнтейнера.
+
+**Предрелизные проверки** (`tests/release_check.sh` — гейт в release.sh и в CI; можно
+запускать вручную): semver VERSION, `bash -n`, `shellcheck -S error`, полнота
+`bcm_deploy_to_node` (каждый lib раскатывается), целостность `source`-ссылок, функции меню,
+подстановка `__PLACEHOLDER__` шаблонов, отсутствие закоммиченных секретов, манифест релиза,
+публичный ключ. Без доступа к кластеру — чистая статика.
 
 **Требуется (one-time):**
 - `gh` (авторизован: `gh auth login`), `gpg`;
 - релизный ключ (`BCM_SIGNING_KEY` или `git config user.signingkey`);
 - публичный ключ подписанта закоммичен в `bcm/keys/` (бутстрап — `bcm/keys/README.md`).
 
-Workflow `.github/workflows/release.yml` — страховочная валидация тега (синтаксис,
-`VERSION==тег`, наличие публичного ключа); сам Release он не создаёт.
+Workflow `.github/workflows/release.yml` гоняет `tests/release_check.sh` + сверку `VERSION==тег`
+на push в main/PR/тег; сам Release он не создаёт.
 
 ### Бутстрап ключа подписи (один раз)
 ```bash
