@@ -51,8 +51,13 @@ HAProxy закрепляет `/bitrix/admin/` на ноде-источнике l
 для уже развёрнутого кластера). Монтирование в `/var/lib/minio` по UUID (fstab, reboot-safe).
 
 ### БД через ProxySQL
-ProxySQL встроен в каждую web-ноду (`:6033`), hostgroups `HG_WRITE=10` / `HG_READ=20`,
-Galera-aware. `^SELECT` → читатели, `BEGIN`/`FOR UPDATE`/lock-функции → писатель.
+ProxySQL встроен в каждую web-ноду (`:6033`), Galera-aware. Работает как **HA-прокси,
+а не read-splitter**: все запросы (включая `^SELECT`) идут на активного writer'а
+(`HG_WRITE=10`). Read/write split (`^SELECT` → читатели) несовместим с тем, как Bitrix
+держит именованные блокировки `GET_LOCK` и под ними гоняет SELECT'ы на одном
+соединении — ProxySQL пиннит коннект к writer'у и кидает ошибку 9006. Все PXC-ноды
+сидят в `HG_WRITE`; `HG_READ=20` (reader_hostgroup) наполняет сам galera-checker.
+ProxySQL остаётся ради автоматического failover writer'а, не ради масштабирования чтений.
 
 ### Высокая доступность
 Плавающие VIP на Keepalived: LB-VIP, VIP'ы Redis (сессии/push/кэш), HA Cron,
