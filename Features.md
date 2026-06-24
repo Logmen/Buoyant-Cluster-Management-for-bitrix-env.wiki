@@ -46,9 +46,10 @@ active, S3 MinIO ready, LB haproxy/keepalived active). При непрохожд
 без авто-reboot (перезагрузить вручную).
 
 ## SSL / HTTPS (меню 12)
-TLS терминируется только на HAProxy. Свой pem, либо Let's Encrypt (HTTP-01 или
+TLS **портала** терминируется только на HAProxy. Свой pem, либо Let's Encrypt (HTTP-01 или
 DNS-01 Cloudflare, в т.ч. wildcard) с автопродлением. Принудительный HTTPS — редирект
-80→443 на HAProxy.
+80→443 на HAProxy. (Исключение — **S3/MinIO `:9000`**: там TLS терминирует сам MinIO, а
+HAProxy проксирует TCP насквозь — см. «/upload в MinIO S3».)
 
 ## Резервное копирование (меню 13)
 HA-aware бэкапы в MinIO: **conf** (шифрованный tar всех нод), **db** (`xtrabackup` с
@@ -67,7 +68,12 @@ Synced-ноды), **files** (источник lsyncd). Бакет с versioning 
 
 ## /upload в MinIO S3
 Файлы пользователей хранятся в общем бакете `bitrix-upload` (модуль «Облачные
-хранилища», virtual-hosted-style, регистрация — меню **11**).
+хранилища», virtual-hosted-style, регистрация — меню **11**). MinIO отвечает **по HTTPS**
+(TLS терминирует сам MinIO, серт доверен через внутренний CA, `USE_HTTPS=Y`) — иначе
+серверный прокси Bitrix при https-портале не отдаёт облачные файлы. S3-фронт HAProxy —
+`mode tcp` passthrough в режиме **active-backup** (первый сайт primary, остальные — горячий
+резерв): S3 multipart-загрузка обязана идти целиком в один сайт MinIO (сайты независимы),
+round-robin рвал бы её («Could not resume file transfer»).
 
 Хранилище MinIO можно держать на **выделенном диске** (опционально):
 - **при установке** — `S3_DATA_DISK` (или пер-нодовый `S3_DATA_DISKS_LIST`) в файле
@@ -83,8 +89,14 @@ Synced-ноды), **files** (источник lsyncd). Бакет с versioning 
 на ноде-генераторе. При round-robin запрос ассета мог попасть на другую web-ноду → **404**
 и каскад JS-ошибок (kanban/CRM не грузился). Решение — отдельный `web_cache_backend` с
 **`retry-on 404`** (`retries 2`, `option redispatch 1`): при 404 HAProxy переотправляет
-идемпотентный GET на другую ноду, где файл есть. Active-active сохраняется (без sticky,
-без двусторонней синхронизации кэша).
+идемпотентный GET на другую ноду, где файл есть (этот backend — без sticky, аффинность
+ассетам не нужна).
+
+Публичный `web_backend`, напротив, использует **sticky-cookie** (`cookie BXSRV insert
+indirect nocache`): многошаговый загрузчик Bitrix (Диск/CRM) держит состояние догрузки
+node-local — без аффинности round-robin рвал бы загрузку файлов. HA сохраняется (cookie
+протухает при отказе ноды → redispatch). `web_cache_backend` и `web_admin_backend` cookie
+не используют.
 
 ## Почта — HA Postfix smarthost-релей (меню 15)
 bitrix-env шлёт почту через **msmtp** (без локальной очереди/ретраев). В кластере прямая
